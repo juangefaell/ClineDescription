@@ -1,6 +1,6 @@
-# ClineDescription
+# README file for datasets and scripts of `ClineDescription` project 
 
-* This document provides information about the datasets and scripts of the manuscript entitled "Selection maintains repeated covariation between color and morphology in a spatially recurrent, temporally stable cline" 
+* This document provides information about the data files and scripts used in `ClineDescription` data analysis.
 
 ## Outline of contents
 ````
@@ -244,6 +244,13 @@
 	Lineata = Light ribs color with lines in grooves. Described by Sacchi (1979:12) as individuals in which there are "thin dark lines coinciding with the grooves of the sculpture, but with lots of modifications".
 	Bande = Two bands. Described by Sacchi (1979:12) as: "shells with two large dark main bands on a lighter background, orange on citrine, red on yellow".
 	Tessellata = Tessellations along the shell. Described by Sacchi (1979:12) as individuals “with a reticulated or ‘checkered’ tint, with many intermediate nuances".
+
+**ProblematicColorMorph**: Classifying the snail within any Sacchi’s color morph class is problematic because it doesn't fit well in any predefined category, either because it stands between two color classes, or its shell is worn out.
+
+	No = Not problematic.
+	Yes = Problematic.
+
+**ColorMorphAlternative**: For those individuals ranking ProblematicColorMorph = Yes, a potential alternative category in which the snail could fit (from the options in ColorMorph). If an individual ranks as ProblematicColorMorph = No, then it gets the same color category as in ColorMorph.
 
 **Scars**: Marks on the shell reflecting past attempts of predation by crabs. These are small breaks in the line of growth of the shell followed by new lines of growth. Breaks in the outer lip are only computed as scars if they are large and distinguishable, to avoid computing small breaks caused by the handling of the samples. The snail can present scars in each of the whorls of the shell.
 
