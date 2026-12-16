@@ -4,7 +4,7 @@
 
 # Researcher: [AuthorName] (main analyses) & [AuthorName2] (SLiM simulations)
 # Section aim: Are shell colors associated with specific ecosystem types? If so, can non-selective mechanisms explain the association?
-# Last update: 2026-05-19
+# Last update: 2026-12-16
 
 # SETUP SECTION ----
 
@@ -19,47 +19,50 @@ library(DHARMa) # Model diagnostics
 library(ecodist) # Mantel, MRM
 library(ape) # Mantel
 library(cowplot) # Composite figures
-library(grid) # Composite figures 
+library(grid) # Composite figures
+library(irr) # Cohen's kappa
+library(boot) # Bootstrapping for reliability analysis
 
 ## 2.- Dataset loading ----
 setwd("") # Set the directory of the dataset file
-read.csv("CD_DA_RD_PopulationLevel.csv")  
-read.csv("CD_DA_RD_TemporalSeries.csv") 
-readr::read_tsv("CD_DA_RD_Simulations_ReplicatesDefault.tsv")
-readr::read_tsv("CD_DA_RD_Simulations_ConsecutiveGenerations.tsv", show_col_types = FALSE)
+read.csv("Data_PopulationLevel.csv")  
+read.csv("Data_TemporalSeries.csv") 
+readr::read_tsv("Data_Simulations_ReplicatesDefault.tsv")
+readr::read_tsv("Data_Simulations_ConsecutiveGenerations.tsv", show_col_types = FALSE)
 
 ## 3.- Data handling and overview ----
 
 # PopulationLevel dataset:
-PopLev <- read.csv("CD_DA_RD_PopulationLevel.csv")  %>%
+PopLev <- read.csv("Data_PopulationLevel.csv")  %>%
   mutate(
     Ria = factor(Ria, levels = c("MurosNoia", "Arousa","Pontevedra", "Vigo")), # Set an order from north to south
     Coast = factor(Coast, levels = c("South", "North")),
+    DistanceRiver_Absolute = as.numeric(DistanceRiver_Absolute),
     Cluster = factor(Cluster, levels = c("WaveSheltered", "WaveIntermediate", "WaveExposed"))) # Convert variables into adequate formats
 str(PopLev) # Check the structure of the data
 
 # TemporalSeries dataset:
-TempSer <- read.csv("CD_DA_RD_TemporalSeries.csv") %>% 
+TempSer <- read.csv("Data_TemporalSeries.csv") %>% 
   mutate(Year = factor(Year, levels = c("1979", "2022"))) # Convert the variable into a factor
 str(TempSer) # Check the structure of the data
 
 # ReplicatesDefault dataset (for simulations):
-RepDef <- readr::read_tsv("CD_DA_RD_Simulations_ReplicatesDefault.tsv")
+RepDef <- readr::read_tsv("Data_Simulations_ReplicatesDefault.tsv")
 str(RepDef) # Check the structure of the data
 
 # ConsecutiveGenerations dataset (for simulations):
-ConsGen <- readr::read_tsv("CD_DA_RD_Simulations_ConsecutiveGenerations.tsv", show_col_types = FALSE)
+ConsGen <- readr::read_tsv("Data_Simulations_ConsecutiveGenerations.tsv", show_col_types = FALSE)
 str(ConsGen) # Check the structure of the data
 
 # Expected frequencies dataset (for simulations):
-Expected <- readr::read_tsv("CD_DA_RD_Simulations_ExpectedDefault.tsv", show_col_types = FALSE)
+Expected <- readr::read_tsv("Data_Simulations_ExpectedDefault.tsv", show_col_types = FALSE)
 str(Expected) # Check the structure of the data
 
 # Alternative scenarios datasets (drift and migration) (for simulations):
-Drift <- readr::read_tsv("CD_DA_RD_Simulations_ReplicatesDrift.tsv", show_col_types = FALSE) %>% 
+Drift <- readr::read_tsv("Data_Simulations_ReplicatesDrift.tsv", show_col_types = FALSE) %>% 
   dplyr::mutate(scenario = "drift")
 
-Migration <- readr::read_tsv("CD_DA_RD_Simulations_ReplicatesMigration.tsv", show_col_types = FALSE) %>% 
+Migration <- readr::read_tsv("Data_Simulations_ReplicatesMigration.tsv", show_col_types = FALSE) %>% 
   dplyr::mutate(scenario = "migration")
 
 AltScen <- dplyr::bind_rows(Drift, Migration)
@@ -787,14 +790,15 @@ Fig_4B_1 <- ggplot(TempSer, aes(x = DistanceRiver_Absolute, y = Fulva_Frequency,
   geom_ribbon(data = Predicted_Fulva_Year_Grid, aes(x = DistanceRiver_Absolute, y = prob, ymin = asymp.LCL, ymax = asymp.UCL, fill = Year),
               alpha = 0.2, color = NA) +
   labs(title = "",
-       x = "Distance from river mouth (m)",
+       x = "Distance from river mouth (km)",
        y = expression(paste("Freq. of ", italic("Fulva")))) +
   scale_color_manual(values = Year_Colors) +
   scale_fill_manual(values = Year_Colors) +
   theme_cd(18) +
   scale_y_continuous(limits = c(0, 1),
                      breaks = c("0" = 0, "0.25" = 0.25, "0.5" = 0.5, "0.75" = 0.75, "1" = 1)) + # Remove the annoying leading 0s
-  scale_x_reverse(breaks = c("0" = 0, "20,000" = 20000, "40,000" = 40000, "60,000" = 60000))
+  scale_x_reverse(breaks = c("0" = 0, "20,000" = 20000, "40,000" = 40000, "60,000" = 60000),
+                  labels = c("0", "20", "40", "60"))
   
 Fig_4B_1 # View the plot
 
@@ -820,7 +824,7 @@ Lineata_Year_Beta_Reduced <- glmmTMB(cbind(Lineata_Counts, n-Lineata_Counts) ~ D
                                         data = TempSer) # Model without interaction
 
 anova(Lineata_Year_Beta, Lineata_Year_Beta_Reduced) # Formally assess the differences between models
-# OUTPUT: There are no differences between years
+# OUTPUT: There are slight differences between years
 
 # Extract the probabilities and confidence intervals of the beta-binomial model:
 Predicted_Lineata_Year <- emmeans(Lineata_Year_Beta, 
@@ -837,14 +841,15 @@ Fig_4B_2 <- ggplot(TempSer, aes(x = DistanceRiver_Absolute, y = Lineata_Frequenc
   geom_ribbon(data = Predicted_Lineata_Year_Grid, aes(x = DistanceRiver_Absolute, y = prob, ymin = asymp.LCL, ymax = asymp.UCL, fill = Year),
               alpha = 0.2, color = NA) +
   labs(title = "",
-       x = "Distance from river mouth (m)",
+       x = "Distance from river mouth (km)",
        y = expression(paste("Freq. of ", italic("Lineata")))) +
   scale_color_manual(values = Year_Colors) +
   scale_fill_manual(values = Year_Colors) +
   theme_cd(18) +
   scale_y_continuous(limits = c(0, 1),
                      breaks = c("0" = 0, "0.25" = 0.25, "0.5" = 0.5, "0.75" = 0.75, "1" = 1)) + # Remove the annoying leading 0s
-  scale_x_reverse(breaks = c("0" = 0, "20,000" = 20000, "40,000" = 40000, "60,000" = 60000))
+  scale_x_reverse(breaks = c("0" = 0, "20,000" = 20000, "40,000" = 40000, "60,000" = 60000),
+                  labels = c("0", "20", "40", "60"))
 
 Fig_4B_2 # View the plot
 
@@ -854,126 +859,147 @@ Fig_4B_2 # View the plot
 
 # ///
 
-#### 3.1.- Morph composition differences between localities (Fulva and Lineata) ----
+#### 3.1.- Prepare the population-level dataset ----
 
-# Select the variables needed to calculate the index:
-PopLev_BC <-PopLev %>% 
-  dplyr::select(LocName, Fulva_Counts,
-                Lineata_Counts)
+# # Remove the island locations from the analysis (IllaDeArousaW and E): 
+PopLev_Dist <- PopLev |> 
+  filter(!is.na(DistanceRiver_Absolute))
 
-# Keep the morphs only:
-PopLev_BC_Sp <- PopLev_BC[, c("Fulva_Counts", "Lineata_Counts")]
+# Prepare and select variables for the analysis: 
+PopLev_Dist <- PopLev_Dist |> 
+  mutate(
+    N_Valid = n - ColorMorphNA_Counts, # Remove NAs in color assignment
+    Fulva_Frequency = Fulva_Counts / N_Valid, # Recalculate Fulva_Frequency
+    Lineata_Frequency = Lineata_Counts / N_Valid, # Same for lineata
+    DistanceRiver_Absolute = as.numeric(DistanceRiver_Absolute),
+    ShoreDist_km = DistanceRiver_Absolute / 1000, # Convert distances to kms
+    LocID = paste(RiaCoast, LocName, sep = "_")) |>  # Create unique locality identifiers
+  select( # Select relevant variable
+    Ria, Coast, RiaCoast, LocName, LocID, Fulva_Frequency, 
+    Lineata_Frequency, ShoreDist_km, EcolPC1)
+  
+# Check the dataset:
+nrow(PopLev_Dist)
 
-# Calculate the Bray-Curtis dissimilarity index:
-Dist_Morph <- vegdist(PopLev_BC_Sp, method = "bray")
+#### 3.2.- Calculate distances within each coast ----
 
-# Inspect the distribution of values (just out of curiosity):
-hist(Dist_Morph)
+CalculateDistances <- function(Data) {
+  
+  Data <- Data |> 
+    arrange(ShoreDist_km)
+  
+  # Morph composition differences:
+  MorphData <- Data |> 
+    select(Fulva_Frequency, Lineata_Frequency) |> 
+    as.matrix()
+  
+  rownames(MorphData) <- Data$LocID
+  
+  # Morph composition distances:
+  Dist_Morph <- vegan::vegdist(
+    MorphData,
+    method = "bray"
+  )
+           
+  # Shoreline distances:
+  Dist_Geo <- dist(
+    Data$ShoreDist_km
+  )
+          
+  # Ecological distances:
+  Dist_Ecol <- dist(Data$EcolPC1)
+           
+  # Assign locality names:
+  attr(Dist_Geo, "Labels") <- Data$LocID
+  attr(Dist_Ecol, "Labels") <- Data$LocID
+           
+  list(
+    Morph = Dist_Morph,
+    Geo = Dist_Geo,
+    Ecol = Dist_Ecol
+  )
+}
 
-# Turn the data into a matrix format:
-Dist_Morph_Matrix <- as.matrix(Dist_Morph)
-
-# Assign row and column names to the matrix:
-rownames(Dist_Morph_Matrix) <- PopLev_BC$LocName
-colnames(Dist_Morph_Matrix) <- PopLev_BC$LocName
-
-# Turn into a long format:
-Dist_Morph_Matrix_Long <- melt(Dist_Morph_Matrix, 
-                    varnames = c("Loc1","Loc2"), 
-                    value.name = "BrayCurtisDiss")
-Dist_Morph_Matrix_Long # Ready to be merged with other distances
-
-#### 3.2.- Geographic distances between localities ----
-
-# Select the variables needed to calculate the differences:
-PopLev_Geo <- PopLev %>% 
-  dplyr::select(LocName, Latitude, Longitude)
-
-# Extract the coordinates only:
-Coordinates <- PopLev_Geo[, c("Longitude", "Latitude")] # Switch the order for geosphere
-
-# Calculate geographic distances (returns a matrix):
-Dist_Geo_Matrix <- distm(Coordinates, fun = distHaversine)
-
-# Transform them into kilometers:
-#Dist_Geo_Matrix <- Dist_Geo_Matrix / 1000
-
-# Assign row and column names to the matrix:
-rownames(Dist_Geo_Matrix) <-PopLev_Geo$LocName
-colnames(Dist_Geo_Matrix) <- PopLev_Geo$LocName
-
-# Turn into a long format:
-Dist_Geo_Matrix_Long <- melt(Dist_Geo_Matrix,
-                      varnames = c("Loc1", "Loc2"),
-                      value.name = "GeoDist")
-Dist_Geo_Matrix_Long # Ready to be merged with other distances
-
-#### 3.3.- Ecological distances between localities ----
-
-# Select the variables needed to calculate the differences:
-PopLev_Ecol <- PopLev %>% 
-  dplyr::select(LocName, EcolPC1)
-
-# Calculate Euclidean distances:
-Dist_Ecol <- dist(PopLev_Ecol$EcolPC1, method = "euclidean")
-
-# Inspect the distribution of values (just out of curiosity):
-hist(Dist_Ecol)
-
-# Turn the data into a matrix format:
-Dist_Ecol_Matrix <- as.matrix(Dist_Ecol)
-
-# Assign row and column names to the matrix:
-rownames(Dist_Ecol_Matrix) <- PopLev_Ecol$LocName
-colnames(Dist_Ecol_Matrix) <- PopLev_Ecol$LocName
-
-# Turn into a long format:
-Dist_Ecol_Matrix_Long <- melt(Dist_Ecol_Matrix, 
-                       varnames = c("Loc1","Loc2"), 
-                       value.name = "EcolDist")
-Dist_Ecol_Matrix_Long # Ready to be merged with other distances
-
-#### 3.4.- Fusing all distances into a dataset and creating a plot ----
-
-# Fuse all distances into a dataset:
-Distances <- list(
-  Dist_Ecol_Matrix_Long,
-  Dist_Geo_Matrix_Long,
-  Dist_Morph_Matrix_Long
+# Split the dataset into coastal transects:
+PopLev_ByCoast <- split(
+  PopLev_Dist, 
+  PopLev_Dist$RiaCoast
 )
 
-view(Distances)
+# Calculate distances for each coast:
+Distances_ByCoast <- lapply(
+  PopLev_ByCoast,
+  CalculateDistances
+)
 
-# Remove the duplicate localities:
-Distances_Reduced <- reduce(Distances, left_join, by = c("Loc1", "Loc2"))
-view(Distances_Reduced)
+#### 3.3.- Create a pairwise distance dataset ----
+Distances_Reduced <- purrr::imap_dfr(
+  Distances_ByCoast,
+  function(D, CoastName) {
+    
+    GeoMatrix <- as.matrix(D$Geo)
+    
+    PairIndices <- which(
+      lower.tri(GeoMatrix),
+      arr.ind = TRUE
+    )
+    
+    tibble(
+      RiaCoast = CoastName,
+      
+      Loc1 = rownames(GeoMatrix)[PairIndices[, 1]],
+      Loc2 = colnames(GeoMatrix)[PairIndices[,2]],
+      
+      GeoDist = as.vector(D$Geo),
+      EcolDist = as.vector(D$Ecol),
+      BrayCurtisDiss = as.vector(D$Morph)
+    )
+  }
+)
 
-# Remove duplicate comparisons:
-Loc_Order <- rownames(Dist_Ecol_Matrix) # Set an order for the localities to ensure consistency
+# Inspect the dataset:
+Distances_Reduced
 
-Distances_Reduced <- Distances_Reduced %>% 
-  filter(match(Loc1, Loc_Order) < match(Loc2, Loc_Order))
-view(Distances_Reduced)
+# Check number of columns:
+nrow(Distances_Reduced)
+# OUTPUT: 151, good.
 
+#### 3.4.- Creating the plots ----
 
 # Plot of BrayCurtisDiss ~ GeoDist:
 Fig_4C_1 <- ggplot(Distances_Reduced, aes(x = GeoDist, y = BrayCurtisDiss)) +
-  geom_point(size = 3, alpha = 1, fill = "#91633C", show.legend = TRUE, shape = 21) +
-  geom_smooth(method = "lm", se = TRUE, color = "black", linewidth = 1.5) +
+  geom_point(size = 3, 
+             fill = "#91633C",
+             shape = 21) +
+  geom_smooth(method = "glm",
+              method.args = list(
+                family = quasibinomial(link = "logit")
+                ),
+              formula = y ~ x, 
+              se = FALSE,
+              color = "black", 
+              linewidth = 1.5) +
   labs(title = "",
-       x = "Pairwise geographical \n distances (m)",
+       x = "Pairwise geographical \n distances (km)",
        y = "Pairwise morph \n composition distances") +
   theme_cd(18) +
   scale_y_continuous(limits = c(0, 1),
-                     breaks = c("0" = 0, "0.25" = 0.25, "0.5" = 0.5, "0.75" = 0.75, "1" = 1)) +  # Remove the annoying leading 0s
-  scale_x_continuous(breaks = c("0" = 0, "20,000" = 20000, "40,000" = 40000, "60,000" = 60000))
+                     breaks = c("0" = 0, "0.25" = 0.25, "0.5" = 0.5, "0.75" = 0.75, "1" = 1))  # Remove the annoying leading 0s
+
 
 Fig_4C_1 # View the plot
 
 # Plot of BrayCurtisDiss ~ EcolDist:
 Fig_4C_2 <- ggplot(Distances_Reduced, aes(x = EcolDist, y = BrayCurtisDiss)) +
   geom_point(size = 3, alpha = 1, fill = "#69b3a2", show.legend = TRUE, shape = 21) +
-  geom_smooth(method = "lm", se = TRUE, color = "black", linewidth = 1.5) +
+  geom_smooth(method = "glm",
+              method.args = list(
+                family = quasibinomial(link = "logit")
+              ),
+              formula = y ~ x, 
+              se = FALSE,
+              color = "black", 
+              linewidth = 1.5) +
   labs(title = "",
        x = "Pairwise ecological \n distances (Ecological PC1)",
        y = "Pairwise morph \n composition distances") +
@@ -983,21 +1009,50 @@ Fig_4C_2 <- ggplot(Distances_Reduced, aes(x = EcolDist, y = BrayCurtisDiss)) +
 
 Fig_4C_2 # View the plot
 
-#### 3.5.- Assess differences statistically ----
+#### 3.5.- Assess contributions statistically ----
 
-# Mantel test:
-mantel.test(Dist_Morph_Matrix, Dist_Ecol_Matrix, nperm = 999) # OUTPUT: P = 0.001
-mantel.test(Dist_Morph_Matrix, Dist_Geo_Matrix, nperm = 999) # OUTPUT: P > 0.05
+##### 3.5.1.- Multiple regression on distance matrices ----
 
-# Multiple regression on distance matrices:
-MRM_Dist <- MRM(BrayCurtisDiss ~ EcolDist + GeoDist, data = Distances_Reduced, nperm = 999)
+# Multiple regression on distance matrices per coast:
+set.seed(20261211)
 
-MRM_Dist
-# OUTPUT: Ecological distances are significant, geographical distances aren't
+MRM_ByCoast <-lapply(
+  Distances_ByCoast, 
+  function(D) {
+    
+    Morph <- D$Morph
+    Geo <- D$Geo
+    Ecol <- D$Ecol
+    
+    ecodist::MRM(
+      Morph ~ Geo + Ecol, 
+      nperm = 9999,
+      method = "linear",
+      mrank = TRUE
+    )
+  }
+)
+
+# Inspect the results:
+MRM_ByCoast
+
+# Extract them:
+MRM_Coefficients <- purrr::imap_dfr(
+  MRM_ByCoast,
+  function(Model, CoastName) {
+    
+    as.data.frame(Model$coef) |> 
+      rownames_to_column("Predictor") |> 
+      mutate(RiaCoast = CoastName)
+  }
+)
+
+# Check the coeffficients:
+MRM_Coefficients
 
 ### 4.- SLiM simulations ----
 
-# NOTE: This code corresponds only to that needed to generate the figures for the manuscript and supplementary materials. All raw data as extracted directly from SLiM is available at https://gitlab.com/elcortegano/rias_gallegas.
+# NOTE: This code corresponds only to that needed to generate the figures for the manuscript and supplementary materials. All raw data as extracted directly from SLiM is available at https://gitlab.com/elcortegano/rias_gallegas
 # Subsection aim: Can mechanisms other than selection explain the existence of the cline?
 
 # ///
@@ -1191,7 +1246,103 @@ ggsave("Figure4.svg",
 
 ## Supplementary analyses ----
 
-### 1.- Map figure with finer-grained classes ----
+### 1.- Color assignment uncertainty ----
+
+#### 1.1.- Load and check dataset ----
+
+# Load:
+IndLev <- read.csv("Data_IndividualLevel.csv")
+
+# Check:
+nrow(IndLev)
+# OUTPUT: 3085; all good.
+
+#### 1.2.- Raw percentage agreement ----
+
+# Create the Agreement variable:
+Reliability <- IndLev |> 
+  mutate(
+    Agreement = ColorMorph == ColorMorphAlternative)
+
+# Proportion of agreement:
+summary(Reliability$Agreement)
+
+# Check cases where the snail was problematic but reassigned to its original category:
+IndLev |>
+  filter(
+    ProblematicColorMorph == "Yes",
+    ColorMorph == ColorMorphAlternative
+  ) |>
+  select(
+    IDCodeName,
+    ColorMorph,
+    ProblematicColorMorph,
+    ColorMorphAlternative
+  )
+# Yep, all good: there might be grounds to have doubts, but in the end it's pretty clear that they belong to the category established in "ColorMorph"
+
+#### 1.3.- Confusion matrix ----
+
+# Create the matrix:
+ConfusionMatrix <- table(
+  Original = Reliability$ColorMorph,
+  Reassigned = Reliability$ColorMorphAlternative)
+
+# View the matrix:
+ConfusionMatrix
+
+# Proportion of alternative assignments within each original category:
+ConfusionMatrix_Prop <- prop.table(ConfusionMatrix, margin = 1)
+
+# Convert the matrix into a data frame:
+ConfusionMatrix_Table <- as.data.frame.matrix(ConfusionMatrix_Prop) |>
+  rownames_to_column("OriginalColorMorph") |>
+  mutate(
+    across(where(is.numeric), ~ round(.x, 3))
+  )
+
+# Export the table:
+#write.csv(
+#  ConfusionMatrix_Table,
+#  "ConfusionMatrix_Proportions.csv",
+#  row.names = FALSE)
+
+#### 1.4.- Cohen's Kappa ----
+
+KappaResult <- kappa2(
+  Reliability |> 
+    select(ColorMorph, ColorMorphAlternative),
+  weight = "unweighted")
+
+KappaResult
+
+#### 1.5.- Bootstrap 95% CI for Cohen's Kappa ----
+
+# Create function:
+KappaFunction <- function(data, indices) {
+  
+  d <- data[indices, ]
+  
+  irr::kappa2(
+    d[, c("ColorMorph", "ColorMorphAlternative")],
+    weight = "unweighted"
+  )$value
+}
+
+set.seed(20261119)
+
+KappaBootstrap <- boot(
+  data = Reliability,
+  statistic = KappaFunction,
+  R = 5000)
+
+# Bootstrap estimate:
+KappaBootstrap
+
+# 95% percentile CI:
+boot.ci(KappaBootstrap, type = "perc")
+
+### 2.- Map figure with finer-grained classes ----
 
 # Preparing the dataset for the fulva, lineata, and rest pie charts
 PopLev_PieCharts <- PopLev %>% # Selecting the variables that I will use
@@ -1233,13 +1384,66 @@ ggsave("CD_DA_Out_PL_SCE_PieLFFLM.svg", # Choose .svg format for later aesthetic
        width = 7,
        height = 6)
 
-### 2.- Supplementary SLiM figures ----
+### 3.- Table of multiple regressions on matrices (comes from section 3.2) ----
+
+# Generate first version of the table:
+MRM_Table <- purrr::imap_dfr(
+  MRM_ByCoast,
+  function(Model, CoastName) {
+    
+    # Retrieve the number of localities:
+    N_Localities <- nrow(PopLev_ByCoast[[CoastName]])
+    
+    tibble(
+      RiaCoast = CoastName,
+      
+      N_Localities = N_Localities,
+      N_Pairs = choose(N_Localities, 2),
+      
+      Beta_Geo = Model$coef["Geo", "Morph"],
+      P_Geo = Model$coef["Geo", "pval"],
+      
+      Beta_Ecol = Model$coef["Ecol", "Morph"],
+      P_Ecol = Model$coef["Ecol", "pval"],
+      
+      R2 = unname(Model$r.squared["R2"]),
+      P_Model = unname(Model$r.squared["pval"])
+    )
+  }
+)
+
+MRM_Table # View it
+
+# Separate the ria and coast names in different columns:
+MRM_Table <- MRM_Table |>
+  mutate(
+    Ria = str_remove(RiaCoast, "North$|South$"),
+    Coast = str_extract(RiaCoast, "North$|South$"),
+    Ria = recode(Ria, "MurosNoia" = "Muros-Noia")
+  ) |>
+  select(Ria, Coast, everything(), -RiaCoast)
+
+MRM_Table # View the new version
+
+# Correct for multiple testing (Holm correction):
+MRM_Table <- MRM_Table |>
+  mutate(
+    P_Geo_Holm = p.adjust(P_Geo, method = "holm"),
+    P_Ecol_Holm = p.adjust(P_Ecol, method = "holm")
+  )
+
+# View it:
+MRM_Table |>
+  select(Ria, Coast, P_Ecol, P_Ecol_Holm)
+# OUTPUT: The results hold.
+
+### 4.- Supplementary SLiM figures ----
 
 # Set generation categories in the simulations (for dashed lines):
 burnin <- 10 # Burn-in generations
 t_expansion <- 610 # Where expansion finishes
 
-#### 1.1.- Slope calculated over the mean frequency across replicates (i.e, over the expected frequencies; variation is shown only among transects) ----
+#### 4.1.- Slope calculated over the mean frequency across replicates (i.e, over the expected frequencies; variation is shown only among transects) ----
 Fig_SM_Expected <- Expected %>%
   ggplot(aes(x = generation)) +
   geom_vline(xintercept = burnin, linetype = "dashed", linewidth = 0.3) +
@@ -1264,7 +1468,7 @@ ggsave("CD_MS_SM_Fig_S11.svg",
        width = 6,
        height = 5)
 
-#### 1.2.- Maintenance of significant slopes ----
+#### 4.2.- Maintenance of significant slopes ----
 Fig_SM_Cons <- ConsGen %>%
   ggplot(aes(x = run_length)) +
   geom_point(aes(y = score/1210, colour = factor(T_type)), position = position_dodge2(width = 0.95)) +
