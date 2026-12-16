@@ -4,7 +4,7 @@
 
 # Researcher: [AuthorName]
 # Section aim: Are the ecosystems of the Rías Baixas ecologically equivalent?
-# Last update: 2026-05-19
+# Last update: 2026-12-16
 
 # SETUP SECTION ----
 
@@ -26,12 +26,12 @@ read.csv("Data_PopulationLevel.csv")
 ## 3.- Data handling and overview ----
 
 # PopulationLevel dataset: 
-PopLev <- read.csv("CD_DA_RD_PopulationLevel.csv") %>%
+PopLev <- read.csv("Data_PopulationLevel.csv") %>%
   mutate(
     Ria = factor(Ria, levels = c("MurosNoia", "Arousa","Pontevedra", "Vigo")), # Set an order from north to south
     Coast = factor(Coast, levels = c("South", "North"))) # Convert variables into adequate formats
 str(PopLev) # Check the structure of the data
-view(PopLev) # View the whole dataset in a separate tab
+# view(PopLev) # View the whole dataset in a separate tab
 
 ## 4.- Themes for figures ----
 
@@ -202,10 +202,10 @@ Fig_2A # View the plot
 # Save the "EcolPC1" and "EcolPC2" scores into the dataset file for further analyses:
   # EcolPC1 <- EcolPCA_Result$x[, 1]  # Obtain the PC1 scores (column number 1)
   # EcolPC2 <- EcolPCA_Result$x[, 2]  # Obtain the PC2 scores (column number 2)
-  # PopLev <- read.csv("CD_DA_RD_PopulationLevel.csv") # Re-establish original format before saving (IMPORTANT!)
+  # PopLev <- read.csv("Data_PopulationLevel.csv") # Re-establish original format before saving (IMPORTANT!)
   # PopLev <- cbind(PopLev, EcolPC1, EcolPC2) # Add EcolPC1 and EcolPC2 scores to the dataset
   # str(PopLev) # Check that the format of the variables is the one given by default in R, not the ones used in PCA or MCA; check also that EcolPC1 and EcolPC2 are actually there
-  # write.csv(PopLev, "CD_DA_RD_PopulationLevel.csv", row.names = FALSE) # Save a new version of the dataset with EcolPC1 and EcolPC2
+  # write.csv(PopLev, "Data_PopulationLevel.csv", row.names = FALSE) # Save a new version of the dataset with EcolPC1 and EcolPC2
 
 ### 2.- Ecological PC1 and wave exposure ----
 
@@ -340,13 +340,13 @@ ncvTest(EcolPC1_lm_V)
 # NOTE: For the creation of "WaveSheltered" and "WaveExposed" categories, see the Hierarchical clustering in "Supplementary analyses"
 
 # Muros-Noia (Careful with the format: Go to "2.- Dataset loading" and reload the dataset to avoid compatibility problems due to "Muros-Noia" with hyphen):
-WaveSheltered_MurosNoia <- subset(PopLev, Cluster == "WaveSheltered" & Ria == "MurosNoia", # Subset and select the variables for WaveExposed
+WaveSheltered_MurosNoia <- subset(PopLev, Cluster == "WaveSheltered" & Ria == "Muros-Noia", # Subset and select the variables for WaveExposed
                                 select = c(Ascophyllum_Presence, Barnacles_Presence, Corallina_Presence,
                                            FabalisObtusata_Presence, Fucus_Presence, Gibbula_Presence,
                                            Lichina_Presence, Littorea_Presence, Melarhaphe_Presence,
                                            Nucella_Presence, Pelvetia_Presence, Phorcus_Presence))
 
-WaveExposed_MurosNoia <- subset(PopLev, Cluster == "WaveExposed" & Ria == "MurosNoia", # Subset and select the variables for WaveExposed
+WaveExposed_MurosNoia <- subset(PopLev, Cluster == "WaveExposed" & Ria == "Muros-Noia", # Subset and select the variables for WaveExposed
                                 select = c(Ascophyllum_Presence, Barnacles_Presence, Corallina_Presence,
                                            FabalisObtusata_Presence, Fucus_Presence, Gibbula_Presence,
                                            Lichina_Presence, Littorea_Presence, Melarhaphe_Presence,
@@ -468,8 +468,12 @@ Dissimilarity_df$Rias <- factor(Dissimilarity_df$Rias, levels = Rias) # Convert 
 
 # Plot of Bray-Curtis across rias (Figure 2E):
 Fig_2E <- ggplot(Dissimilarity_df, aes(x = Rias, y = BrayCurtis, group = 1)) +
+  geom_hline(
+    yintercept = mean(Dissimilarity_df$BrayCurtis),
+    linetype = "dashed",
+    color = "grey",
+    linewidth = 0.8) +
   geom_point(size = 3, color = "black") +
-  geom_line(linewidth = 1, color = "black") +
   labs(title = "",
        x = "Ria",
        y = "Bray-Curtis \n (shelt. vs. exp.)") +
@@ -547,7 +551,7 @@ PopLev_HC <- PopLev[, c("Ria", "LocName", "Ascophyllum_Presence", "Barnacles_Pre
 PopLev_HC_Species <- PopLev_HC[,3:14]
 
 # Compute the distance matrix on which HC will be calculated:
-HC_DistMat <- vegdist(PopLev_HC_Species, distance = "bray", binary = TRUE) 
+HC_DistMat <- vegdist(PopLev_HC_Species, method = "bray", binary = TRUE) 
 
 # Perform the hierarchical clustering:
 HC_Ecol <- hclust(HC_DistMat, method = "average") # Run the actual test
@@ -564,17 +568,20 @@ plot(HC_Ecol,
      col = "black")
 
 # Visualize the corresponding elbow plot:
-Fig_SM_Elbow <- fviz_nbclust(PopLev_HC_Species, 
-                             FUN = hcut,
-                             method = "wss",
-                             hc_method = "average",
-                             diss = HC_DistMat) +
-  labs(x = "Number of clusters",
-       y = "Total within-cluster sum of squares") +
-  theme_cd(18)
+Fig_SM_Elbow <- fviz_nbclust(
+  PopLev_HC_Species,
+  FUNcluster = function(x, k) {
+    list(cluster = cutree(HC_Ecol, k = k))
+  },
+  method = "wss",
+  diss = HC_DistMat) +
+  labs(
+    x = "Number of clusters",
+    y = "Total within-cluster sum of squares") +
+  theme_cd(18) 
+# OUTPUT: It seems that the best number of clusters is 3
 
 Fig_SM_Elbow # View the plot
-# OUTPUT: It seems that the best number of clusters is 3
 
 # Save the plot:
  ggsave("CD_MS_SM_Fig_S6.svg",
@@ -628,12 +635,12 @@ ggsave("CD_MS_SM_Fig_S7.svg",
 #                         `2` = "WaveIntermediate",
 #                         `3` = "WaveExposed") 
 
-# write.csv(PopLev, "CD_DA_RD_PopulationLevel.csv", row.names = FALSE) # Save the updated dataset
+# write.csv(PopLev, "Data_PopulationLevel.csv", row.names = FALSE) # Save the updated dataset
 
 ### 2.- Multiple Correspondence Analysis (MCA) ----
 
 # Formatting variables for MCA, and giving them separate names:
-PopLev <- read.csv("CD_DA_RD_PopulationLevel.csv") # Ensure the original format before performing MCA (IMPORTANT!)
+PopLev <- read.csv("Data_PopulationLevel.csv") # Ensure the original format before performing MCA (IMPORTANT!)
 PopLev <- PopLev %>% # Give a factor format and new names to variables of interest
   mutate(
     Ria = factor(Ria, levels = c("MurosNoia", "Arousa","Pontevedra", "Vigo")),
@@ -695,7 +702,7 @@ EcolMCA_CategoriesPlot <- EcolMCA_CategoriesPlot +
 # Loadings plot:
 EcolMCA_LoadingsPlot <- fviz_contrib(EcolMCA_Result, choice = "var", axes = 1, top = 10) 
 
-EcolMCA_LoadingsPlot <- EcolMCA_Loadings_Plot +
+EcolMCA_LoadingsPlot <- EcolMCA_LoadingsPlot +
   theme_classic() + 
   theme(plot.title = element_text(size = 16, face = "bold"),
         axis.text.x = element_text(color = "black", angle = 45, hjust = 1, size = 15),
@@ -711,7 +718,7 @@ EcolMCA_LoadingsPlot <- tags_cd(EcolMCA_LoadingsPlot, "B", size = 22, x = 0.001,
 
 # Composite plot: 
 Fig_SM_MCA <- plot_grid(EcolMCA_ScreePlot, EcolMCA_LoadingsPlot,
-          ncol = 1, axis = "v", align = "tb")
+          ncol = 1, axis = "lr", align = "v")
 
 # Save the plot:
 ggsave("CD_MS_SM_Fig_S9.svg",
