@@ -4,7 +4,7 @@
 
 # Researcher: [AuthorName] 
 # Section aim: Is there covariation between color and other shell traits? Is such covariation equivalent across evolutionary units?
-# Last update: 2026-05-19
+# Last update: 2026-12-16
 
 # SETUP SECTION ----
 
@@ -23,16 +23,18 @@ library(spdep) # Moran's I
 library(ggrepel) # To repel labels in the partial effect size plot
 library(cowplot) # Composite figures
 library(grid) # Composite figures 
+library(binom) # CIs of proportions of sculptured shells
+library(glmmTMB) # Beta binomial regression
 
 ## 2.- Dataset loading ----
 setwd("") # Set the directory of the dataset file
-read.csv("CD_DA_RD_IndividualLevel.csv") 
-read.csv("CD_DA_RD_PopulationLevel.csv")
+read.csv("Data_IndividualLevel.csv") 
+read.csv("Data_PopulationLevel.csv")
 
 ## 3.- Data handling and overview ----
 
 # IndividualLevel dataset:
-IndLev <- read.csv("CD_DA_RD_IndividualLevel.csv")
+IndLev <- read.csv("Data_IndividualLevel.csv")
 
   # Create the ShellThickness_Rel (relativized to shell size) to account for allometric effects: 
     # ST_model <- lm(log(ShellThickness) ~ log(ShellLength), data = IndLev)
@@ -43,9 +45,9 @@ IndLev <- read.csv("CD_DA_RD_IndividualLevel.csv")
 
 # Format the variables:
 IndLev <- IndLev %>%
-  mutate(
+  dplyr::mutate(
     Ria = factor(Ria, levels = c("MurosNoia", "Arousa", "Pontevedra", "Vigo")),
-    RiaCoast = factor(Ria, levels = c("MurosNoiaNorth", "MurosNoiaSouth", "ArousaNorth", "ArousaSouth", "PontevedraNorth", "PontevedraSouth", "VigoNorth", "VigoSouth")),
+    RiaCoast = factor(RiaCoast, levels = c("MurosNoiaNorth", "MurosNoiaSouth", "ArousaNorth", "ArousaSouth", "PontevedraNorth", "PontevedraSouth", "VigoNorth", "VigoSouth")),
     Coast = factor(Coast, levels = c("South", "North")),
     Cluster = factor(Cluster, levels = c("WaveSheltered", "WaveIntermediate", "WaveExposed"), ordered = TRUE),
     Lineata = if_else(ColorMorph == "Lineata", "1", "0"), # Create a Lineata variable
@@ -57,10 +59,10 @@ IndLev <- IndLev %>%
 str(IndLev) # Check the structure of the data
 
 # PopulationLevel dataset: 
-PopLev <- read.csv("CD_DA_RD_PopulationLevel.csv")
+PopLev <- read.csv("Data_PopulationLevel.csv")
 
 # Create the ShellThickness_Rel_Mean variable and incorporate it on the PopLev dataset:
-  # ShellThickness_Rel_MeanSD <- read.csv("CD_DA_RD_IndividualLevel.csv") %>% # Create a new object
+  # ShellThickness_Rel_MeanSD <- read.csv("Data_IndividualLevel.csv") %>% # Create a new object
   # group_by(LocNumCumulative) %>% # Group by locality 
   # summarise(ShellThickness_Rel_Mean = mean(ShellThickness_Rel, na.rm = TRUE),
   # ShellThickness_Rel_SD = sd(ShellThickness_Rel, na.rm = TRUE))
@@ -192,33 +194,78 @@ Fig_5A # View the plot
 
 # Filter the Fulva and Lineata cases:
 IndLev_LinFul <- IndLev %>% 
-  filter(ColorMorph %in% c("Fulva", "Lineata")) # Filter only the localities with Wave-sheltered and Wave-exposed ecosystems
+  filter(ColorMorph %in% c("Fulva", "Lineata")) # Filter only the fulva and lineata snails
 
-# Calculate means of quantitative traits by morph and coast: 
-Coast_Means <- IndLev_LinFul %>% 
-  group_by(RiaCoast, ColorMorph) %>% 
-  summarise(Mean_ShellLength = mean(ShellLength, na.rm = TRUE), # Do not z-scale to retain original units
-            Mean_ShellThickness = mean(ShellThickness_Rel_Z, na.rm = TRUE),
-            Mean_RelativeWarp1 = mean(RW1_Z, na.rm = TRUE))
+# Function for the standard error of the mean:
+SE <- function(x) {
+  sd(x, na.rm = TRUE) / sqrt(sum(!is.na(x)))
+}
+
+# Half-width of the 95% confidence interval:
+CI95 <- function(x) {
+  N <- sum(!is.na(x))
+  
+  if (N < 2) return(NA_real_)
+  
+  qt(0.975, df = N - 1) * SE(x)
+}
+
+# Calculate means and 95% CI of quantitative traits by morph and coast: 
+Coast_Means <- IndLev_LinFul |>
+  group_by(RiaCoast, ColorMorph) |>
+  dplyr::summarise(
+    
+    # Shell length:
+    Mean_ShellLength = mean(ShellLength, na.rm = TRUE),
+    CI_ShellLength = CI95(ShellLength),
+    
+    # Relative shell thickness:
+    Mean_ShellThickness = mean(ShellThickness_Rel_Z, na.rm = TRUE),
+    CI_ShellThickness = CI95(ShellThickness_Rel_Z),
+    
+    # Relative warp 1:
+    Mean_RelativeWarp1 = mean(RW1_Z, na.rm = TRUE),
+    CI_RelativeWarp1 = CI95(RW1_Z),
+    
+    .groups = "drop"
+  )
 
 # Calculate the proportion of sculptured individuals per morph and coast:
-Coast_Prop <- IndLev_LinFul %>% 
-  group_by(RiaCoast, ColorMorph) %>% 
-  summarise(
-    n = n(),
+Coast_Prop <- IndLev_LinFul |>
+  group_by(RiaCoast, ColorMorph) |>
+  dplyr::summarise(
+    n = sum(!is.na(SculpturedShell)),
     n_Sculptured = sum(SculpturedShell == 1, na.rm = TRUE),
-    Proportion_Sculptured = n_Sculptured / n)
+    Proportion_Sculptured = n_Sculptured / n,
+    .groups = "drop"
+  )
 
-Color_FulvaLineata <- c(
-  Fulva = "#D6D2A9",
-  Lineata = "#A09D97"
+# Calculate Wilson 95% confidence intervals:
+Sculpture_CI <- binom::binom.confint(
+  x = Coast_Prop$n_Sculptured,
+  n = Coast_Prop$n,
+  conf.level = 0.95,
+  methods = "wilson"
 )
+
+# Add confidence intervals to the summary dataset:
+Coast_Prop <- Coast_Prop |>
+  dplyr::mutate(
+    CI_Lower = Sculpture_CI$lower,
+    CI_Upper = Sculpture_CI$upper
+  )
+
+# View(Coast_Prop) # Check that it worked
 
 # Shell length plot with aesthetics (Figure 5B, part 1): 
 Fig_5B_1 <- ggplot(Coast_Means, aes(x = ColorMorph, y = Mean_ShellLength, group = RiaCoast)) +
   geom_line(linewidth = 0.5, color = "black") +
+  geom_errorbar(
+    aes(ymin = Mean_ShellLength - CI_ShellLength, ymax = Mean_ShellLength + CI_ShellLength),
+    width = 0.08, linewidth = 0.5, color = "grey") +
   geom_point(aes(fill = ColorMorph), color = "black", size = 4, shape = 21) +
   scale_fill_manual(values = Color_FulvaLineata) +
+  annotate("text", x = 1.5, y = Inf, label = "**", size = 10, vjust = 1.5) +
   labs(x = "",
        y = "Shell length (mm)",
        color = "") +
@@ -231,6 +278,8 @@ Fig_5B_1 # View the plot
 # Shell thickness plot with aesthetics (Figure 5B, part 2):
 Fig_5B_2 <- ggplot(Coast_Means, aes(x = ColorMorph, y = Mean_ShellThickness, group = RiaCoast)) +
   geom_line(linewidth = 0.5, color = "black") +
+  geom_errorbar(aes(ymin = Mean_ShellThickness - CI_ShellThickness, ymax = Mean_ShellThickness + CI_ShellThickness),
+    width = 0.08, linewidth = 0.5, color = "grey") +
   geom_point(aes(fill = ColorMorph), color = "black", size = 4, shape = 21) +
   # geom_text(aes(label = RiaCoast), hjust = -0.1, vjust = -0.5, size = 2.5) +
   scale_fill_manual(values = Color_FulvaLineata) +
@@ -247,11 +296,14 @@ Fig_5B_2 # View the plot
 # Relative warp 1 plot with aesthetics (Figure 5B, part 3):
 Fig_5B_3 <- ggplot(Coast_Means, aes(x = ColorMorph, y = Mean_RelativeWarp1, group = RiaCoast)) +
   geom_line(linewidth = 0.5, color = "black") +
+  geom_errorbar(aes(ymin = Mean_RelativeWarp1 - CI_RelativeWarp1, ymax = Mean_RelativeWarp1 + CI_RelativeWarp1),
+    width = 0.08, linewidth = 0.5, color = "grey") +
   geom_point(aes(fill = ColorMorph), color = "black", size = 4, shape = 21) +
   scale_fill_manual(values = Color_FulvaLineata) +
   labs(x = "",
        y = "Relative warp 1",
        color = "") +
+  annotate("text", x = 1.5, y = Inf, label = "**", size = 10, vjust = 1.5) +
   theme_cd(18) +
   theme(legend.position = "none",
         axis.text.x = element_text(face = "italic")) +
@@ -260,19 +312,26 @@ Fig_5B_3 <- ggplot(Coast_Means, aes(x = ColorMorph, y = Mean_RelativeWarp1, grou
 Fig_5B_3 # View the plot
 
 # Shell sculpture (proportions) plot with aesthetics (Figure 5B, part 4):
-Fig_5B_4 <- ggplot(Coast_Prop, aes(x = ColorMorph, y = Proportion_Sculptured, group = RiaCoast)) +
+Fig_5B_4 <- ggplot(
+  Coast_Prop,
+  aes(x = ColorMorph, y = Proportion_Sculptured, group = RiaCoast)) +
   geom_line(linewidth = 0.5, color = "black") +
+  geom_errorbar(
+    aes(ymin = CI_Lower, ymax = CI_Upper), width = 0.08, linewidth = 0.5, color = "grey") +
   geom_point(aes(fill = ColorMorph), color = "black", size = 4, shape = 21) +
   scale_fill_manual(values = Color_FulvaLineata) +
-  labs(x = "",
-       y = "Sculptured shells (prop.)",
-       color = "") +
+  labs(x = "", y = "Sculptured shells (prop.)", color = "") +
+  annotate("text", x = 1.5, y = Inf, label = "**", size = 10, vjust = 1.5) +
   theme_cd(18) +
-  theme(legend.position = "none",
-        axis.text.x = element_text(face = "italic")) +
-  scale_y_continuous(breaks = c("0" = 0, "0.25" = 0.25, "0.5" = 0.5, "0.75" = 0.75))
+  theme(
+    legend.position = "none",
+    axis.text.x = element_text(face = "italic")
+  ) +
+  scale_y_continuous(
+    breaks = seq(0, 1, by = 0.25)
+  )
 
-Fig_5B_4 # View the plot
+Fig_5B_4
 
 #### 2.2.- Vote counting ----
 
@@ -398,12 +457,12 @@ SS_R2_WTColor <- r2_tjur(SS_WTColor)
 SS_R2_WTInteraction <- r2_tjur(SS_WTInteraction)
 
 # Get the partial effect sizes subtracting Tjur's R2s values:
-partial_R2Tjur_ColorMorph <- SS_R2_fullmodel - SS_R2_WTColor # OUTPUT for ColorMorph: 0.1229063
+partial_R2Tjur_ColorMorph <- SS_R2_WTInteraction - SS_R2_WTColor # OUTPUT for ColorMorph: 0.1178182
 partial_R2Tjur_Interaction <- SS_R2_fullmodel - SS_R2_WTInteraction # OUTPUT for interaction: 0.005088147
 
 ## Create variables for a data frame of partial eta-squares:
 Trait <- c("All traits", "Shell length", "Shell thickness", "Relative warp 1", "Shell sculpture")
-Morph_EtaSq <- c("0.28649286", "0.22806369", "0.03348837", "0.04977246", "0.1229063")
+Morph_EtaSq <- c("0.28649286", "0.22806369", "0.03348837", "0.04977246", "0.1178182")
 MorphCoast_EtaSq <- c("0.03970950", "0.08486516", "0.02274045", "0.01123074", "0.005088147")
 
 # Create a data frame with the values: 
@@ -474,19 +533,28 @@ ShellPCA_Scores$ColorMorph <- IndLev_LinFul$ColorMorph
 # Add the RiaCoast variable:
 ShellPCA_Scores$RiaCoast <- IndLev_LinFul$RiaCoast
 
-# Extract the centroids:
-ShellPCA_Centroids_Coast <- ShellPCA_Scores %>% 
-  group_by(RiaCoast, ColorMorph) %>% 
-  summarise(
+# Extract the centroids and their 95% confidence intervals:
+ShellPCA_Centroids_Coast <- ShellPCA_Scores |>
+  group_by(RiaCoast, ColorMorph) |>
+  dplyr::summarise(
+    N = n(),
+    
+    # PC1:
     Mean_PC1 = mean(PC1),
+    CI_PC1 = CI95(PC1),
+    
+    # PC2:
     Mean_PC2 = mean(PC2),
+    CI_PC2 = CI95(PC2),
+    
     .groups = "drop")
 
 #### 4.2.- Vectors of phenotypic change ----
 
 # Create centroid pairs:
-CentroidPairs <- ShellPCA_Centroids_Coast %>% 
+CentroidPairs <- ShellPCA_Centroids_Coast |>
   pivot_wider(
+    id_cols = RiaCoast,
     names_from = ColorMorph,
     values_from = c(Mean_PC1, Mean_PC2))
 
@@ -514,17 +582,66 @@ Colors_PhenoTraj <- c(Fulva = "#D6D2A9",
                       Lineata = "#A09D97")
 
 # Plot of phenotypic trajectories (figure 5D): 
-Fig_5D <- ggplot(ShellPCA_Centroids_Coast, aes(x = Mean_PC1, y = Mean_PC2)) +
-  geom_segment(data = CentroidVectors, aes(x = Mean_PC1_Fulva, y = Mean_PC2_Fulva, 
-                                           xend = Mean_PC1_Lineata, yend = Mean_PC2_Lineata), color = "black", linewidth = 0.5) +
-  labs(x = "PC1 (37.9%)",
-       y = "PC2 (27.7%)") +
-  geom_point(aes(fill = ColorMorph), size = 4, shape = 21) +
-  #geom_text(aes(label = RiaCoast), hjust = -0.1, vjust = -0.5, size = 2.5) +
+Fig_5D <- ggplot(
+  ShellPCA_Centroids_Coast,
+  aes(x = Mean_PC1, y = Mean_PC2)) +
+  
+  # Phenotypic change vectors:
+  geom_segment(
+    data = CentroidVectors,
+    aes(
+      x = Mean_PC1_Fulva,
+      y = Mean_PC2_Fulva,
+      xend = Mean_PC1_Lineata,
+      yend = Mean_PC2_Lineata
+    ),
+    color = "black",
+    linewidth = 0.5
+  ) +
+  
+  # Horizontal error bars (PC1):
+  geom_errorbar(
+    aes(
+      xmin = Mean_PC1 - CI_PC1,
+      xmax = Mean_PC1 + CI_PC1
+    ),
+    orientation = "y",
+    width = 0.04,
+    linewidth = 0.5,
+    color = "grey"
+  ) +
+  
+  # Vertical error bars (PC2):
+  geom_errorbar(
+    aes(
+      ymin = Mean_PC2 - CI_PC2,
+      ymax = Mean_PC2 + CI_PC2
+    ),
+    width = 0.04,
+    linewidth = 0.5,
+    color = "grey"
+  ) +
+  
+  # Centroids:
+  geom_point(
+    aes(fill = ColorMorph),
+    size = 4,
+    shape = 21
+  ) +
+  
   scale_fill_manual(values = Colors_PhenoTraj) +
+  
+  labs(
+    x = "PC1 (37.9%)",
+    y = "PC2 (27.7%)"
+  ) +
+  
   theme_cd(18) +
   theme(legend.position = "none") +
-  scale_y_continuous(breaks = c("-0.75" = -0.75, "-0.5" = -0.5, "-0.25" = -0.25, "0" = 0, "0.25" = 0.25, "0.5" = 0.5)) # Remove the annoying leading 0s
+  
+  scale_y_continuous(
+    breaks = seq(-0.75, 0.5, by = 0.25)
+  )
 
 Fig_5D # View the plot 
 
@@ -626,18 +743,16 @@ ggsave("Figure5.svg",
        Figure5,
        width = 430, height = 210, units = "mm")
 
-
 ## Supplementary analyses ----
 
 ### 1.- Visualizing the allometric relationship between shell thickness and shell length ----
-Fig_SM_ShellThick <- ggplot(IndLev, aes(x = ShellLength, y = ShellThickness)) +
+Fig_SM_ShellThick <- ggplot(IndLev, aes(x = log(ShellLength), y = log(ShellThickness))) +
   geom_point(fill = "grey", size = 2, alpha = 1, stroke = 0.5, show.legend = TRUE, color = "black", shape = 21) +
   geom_smooth(method = "lm", se = TRUE, linewidth = 1, color = "black") +
   labs(title = "",
-       x = "Shell length (mm)",
-       y = "Shell thickness (mm)") +
-  theme_cd(18) +
-  scale_x_continuous(breaks = c("5" = 5, "7.5" = 7.5, "10" = 10, "12.5" = 12.5)) # Remove the annoying leading 0s
+       x = "Shell length (log scale)",
+       y = "Shell thickness (log scale)") +
+  theme_cd(18) 
 
 Fig_SM_ShellThick # View the plot
 
