@@ -306,7 +306,7 @@ Fig_6A_T <- ggplot(ChromaticDistances_Blenny_Exposed_df, aes(x = factor(x), y = 
     y = "Chrom. contrast (dS)",
     title = "Barnacle-covered rock"
   ) +
-  coord_cartesian(ylim = c(0, 4)) +
+  coord_cartesian(ylim = c(0, 3)) +
   theme_cd2(18) +
   theme(legend.position = "none",
         panel.border = element_rect(colour = "black", linewidth = 1),
@@ -393,7 +393,7 @@ Fig_6A_B <- ggplot(ChromaticDistances_Blenny_Sheltered_df, aes(x = factor(x), y 
     y = "Chrom. contrast (dS)",
     title = "Barnacle-free rock"
   ) +
-  coord_cartesian(ylim = c(0, 4)) +
+  coord_cartesian(ylim = c(0, 3)) +
   theme_cd2(18) +
   theme(legend.position = "none",
         panel.border = element_rect(colour = "black", linewidth = 1),
@@ -758,7 +758,7 @@ Goby_T <- ggplot(ChromaticDistances_Goby_Exposed_df, aes(x = factor(x), y = Mean
     y = "Chrom. contrast (dS)",
     title = "Barnacle-covered rock"
   ) +
-  coord_cartesian(ylim = c(0, 4)) +
+  coord_cartesian(ylim = c(0, 3)) +
   theme_cd2(18) +
   theme(legend.position = "none",
         panel.border = element_rect(colour = "black", linewidth = 1),
@@ -835,7 +835,7 @@ Goby_B <- ggplot(ChromaticDistances_Goby_Sheltered_df, aes(x = factor(x), y = Me
     y = "",
     title = "Barnacle-free rock"
   ) +
-  coord_cartesian(ylim = c(0, 4)) +
+  coord_cartesian(ylim = c(0, 3)) +
   theme_cd2(18) +
   theme(legend.position = "none",
         panel.border = element_rect(colour = "black", linewidth = 1),
