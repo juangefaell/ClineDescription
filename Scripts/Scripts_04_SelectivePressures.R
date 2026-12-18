@@ -612,7 +612,7 @@ RefSpec_Col <- colnames(RefSpec_Zero) %>% # Extract the column names
 RefSpec_Sheltered <- RefSpec_Zero %>%
   dplyr::select(wl, which(RefSpec_Col %in% c("Fulva", "Rock")) + 1)  # +1 because column 1 is 'wl'
 
-# Now extract the names of the objects that you want to plot:
+# Now extract the names of the objects that we want to plot:
 RefSpec_Sheltered_Names <- colnames(RefSpec_Sheltered) %>% 
   strsplit("_") %>%
   sapply(function(x) x[2]) %>% 
@@ -651,7 +651,7 @@ RefSpec_Col <- colnames(RefSpec_Zero) %>% # Extract the column names
 RefSpec_Exposed <- RefSpec_Zero %>%
   dplyr::select(wl, which(RefSpec_Col %in% c("Lineata", "Barnacles")) + 1)  # +1 because column 1 is 'wl'
 
-# Now extract the names of the objects that you want to plot:
+# Now extract the names of the objects that we want to plot:
 RefSpec_Exposed_Names <- colnames(RefSpec_Exposed) %>% 
   strsplit("_") %>%
   sapply(function(x) x[2]) %>% 
